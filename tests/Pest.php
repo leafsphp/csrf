@@ -36,6 +36,5 @@ function resetCsrfState(): void
     ]);
 
     $errors = new ReflectionProperty(\Leaf\Anchor\CSRF::class, 'errors');
-    $errors->setAccessible(true);
     $errors->setValue(null, []);
 }
