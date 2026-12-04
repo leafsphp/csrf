@@ -17,12 +17,13 @@ use Leaf\Http\Session;
  */
 class CSRF extends Anchor
 {
+    /**
+     * True while this request has put off starting its session
+     */
+    protected static $pending = false;
+
     public static function init()
     {
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            session_start();
-        }
-
         if ((static::$config['secret'] ?? null) === null) {
             if ($envSecret = static::envValue('X_CSRF_SECRET')) {
                 static::config(['secret' => $envSecret]);
@@ -35,11 +36,50 @@ class CSRF extends Anchor
             }
         }
 
+        // A visitor with no session, on a request that will not be checked,
+        // needs no token yet. Starting a session here would write a file for
+        // every crawler, health check and API call, so wait until something
+        // asks for the token.
+        static::$pending = static::canWait();
+
+        if (!static::$pending) {
+            static::begin();
+        }
+    }
+
+    /**
+     * Start the session, make sure it holds a token, and hand it to the client
+     */
+    protected static function begin(): void
+    {
+        static::$pending = false;
+
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            session_start();
+        }
+
         if (!isset($_SESSION[static::$config['secretKey']])) {
             Session::set(static::$config['secretKey'], static::generateToken());
         }
 
         static::setClientCookie();
+    }
+
+    /**
+     * Can this request go without a session until the token is asked for?
+     * Turn this off with config ['lazy' => false].
+     */
+    protected static function canWait(): bool
+    {
+        if ((static::$config['lazy'] ?? true) === false) {
+            return false;
+        }
+
+        if (session_status() === PHP_SESSION_ACTIVE || isset($_COOKIE[session_name()])) {
+            return false;
+        }
+
+        return !in_array(Request::getMethod(), static::$config['methods']) || static::excepted();
     }
 
     /**
@@ -96,10 +136,9 @@ class CSRF extends Anchor
     }
 
     /**
-     * Validate the CSRF token
-     * @return bool
+     * Is the current path one of the `except` routes?
      */
-    public static function verify(): bool
+    protected static function excepted(): bool
     {
         $except = static::$config['except'] ?? [];
         $currentPath = Request::getPathInfo();
@@ -132,6 +171,19 @@ class CSRF extends Anchor
             if (preg_match($exceptRegex, $currentPath) === 1) {
                 return true;
             }
+        }
+
+        return false;
+    }
+
+    /**
+     * Validate the CSRF token
+     * @return bool
+     */
+    public static function verify(): bool
+    {
+        if (static::excepted()) {
+            return true;
         }
 
         if (in_array(Request::getMethod(), static::$config['methods'])) {
@@ -206,6 +258,11 @@ class CSRF extends Anchor
 
     public static function token()
     {
+        // first time the token is needed on a request that put its session off
+        if (static::$pending) {
+            static::begin();
+        }
+
         return $_SESSION[static::$config['secretKey']] ?? null;
     }
 
