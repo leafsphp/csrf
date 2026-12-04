@@ -187,7 +187,14 @@ class CSRF extends Anchor
                     static::$errors['token'] === static::$config['messages.tokenNotFound']
                     ? 'tokenNotFound' : 'tokenInvalid'
                 );
-                exit(); // failsafe to prevent further execution
+
+                // failsafe to prevent further execution. A worker has to
+                // outlive the request, so end it there without exiting
+                if (method_exists('Leaf\Http\Halt', 'now')) {
+                    \Leaf\Http\Halt::now();
+                }
+
+                exit();
             } elseif (class_exists(\Leaf\Crash\Pages::class)) {
                 \Leaf\Crash\Pages::csrf(static::$errors['token']);
             } else {
