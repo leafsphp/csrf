@@ -54,9 +54,7 @@ class CSRF extends Anchor
     {
         static::$pending = false;
 
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            session_start();
-        }
+        Session::start();
 
         if (!isset($_SESSION[static::$config['secretKey']])) {
             Session::set(static::$config['secretKey'], static::generateToken());
