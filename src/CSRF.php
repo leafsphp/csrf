@@ -77,7 +77,52 @@ class CSRF extends Anchor
             return false;
         }
 
-        return !in_array(Request::getMethod(), static::$config['methods']) || static::excepted();
+        return !in_array(Request::getMethod(), static::$config['methods']) || static::excepted() || static::sameOrigin();
+    }
+
+    /**
+     * Is the browser's own word enough for this request?
+     * Turn this off with config ['sameOrigin' => false]. Rotating tokens turn
+     * it off too, since an app that wants a fresh token per request wants
+     * every request checked against one.
+     */
+    protected static function trustsBrowser(): bool
+    {
+        return (static::$config['sameOrigin'] ?? true) !== false && !(static::$config['rotate'] ?? false);
+    }
+
+    /**
+     * Did the browser say this request was made by one of this app's own pages?
+     *
+     * Browsers add Sec-Fetch-Site to every request and scripts cannot set or
+     * change it, so a page on another site cannot claim to be same-origin.
+     * A sibling subdomain is "same-site", which is not trusted here.
+     */
+    protected static function sameOrigin(): bool
+    {
+        return static::trustsBrowser() && strtolower((string) ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '')) === 'same-origin';
+    }
+
+    /**
+     * Will the page being built now send its requests back as same-origin?
+     *
+     * True when the browser sends fetch metadata and this request is either
+     * a page load or a call from one of this app's own pages. A form on that
+     * page posts back with Sec-Fetch-Site: same-origin, so it needs no token.
+     */
+    protected static function tokenIsSpare(): bool
+    {
+        if (!static::trustsBrowser()) {
+            return false;
+        }
+
+        $site = strtolower((string) ($_SERVER['HTTP_SEC_FETCH_SITE'] ?? ''));
+
+        if ($site === '') {
+            return false;
+        }
+
+        return $site === 'same-origin' || $site === 'none' || strtolower((string) ($_SERVER['HTTP_SEC_FETCH_MODE'] ?? '')) === 'navigate';
     }
 
     /**
@@ -185,6 +230,11 @@ class CSRF extends Anchor
         }
 
         if (in_array(Request::getMethod(), static::$config['methods'])) {
+            // the browser vouches for the request, so no token is needed
+            if (static::sameOrigin()) {
+                return true;
+            }
+
             $requestData = Request::body();
             $requestHeaders = Request::headers();
 
@@ -258,6 +308,12 @@ class CSRF extends Anchor
     {
         // first time the token is needed on a request that put its session off
         if (static::$pending) {
+            // a visitor with no session, on a browser that will vouch for the
+            // requests this page makes: no token to hand out, so no session
+            if (static::tokenIsSpare()) {
+                return null;
+            }
+
             static::begin();
         }
 

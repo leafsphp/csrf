@@ -24,7 +24,9 @@ function resetCsrfState(): void
         $_SERVER['REQUEST_URI'],
         $_SERVER['HTTP_X_CSRF_TOKEN'],
         $_SERVER['HTTP_X_XSRF_TOKEN'],
-        $_SERVER['HTTP_X_LEAF_CSRF_TOKEN']
+        $_SERVER['HTTP_X_LEAF_CSRF_TOKEN'],
+        $_SERVER['HTTP_SEC_FETCH_SITE'],
+        $_SERVER['HTTP_SEC_FETCH_MODE']
     );
 
     \Leaf\Anchor\CSRF::config([
@@ -33,6 +35,7 @@ function resetCsrfState(): void
         'methods' => ['POST', 'PUT', 'PATCH', 'DELETE'],
         'rotate' => false,
         'cookie' => true,
+        'sameOrigin' => true,
     ]);
 
     $errors = new ReflectionProperty(\Leaf\Anchor\CSRF::class, 'errors');
